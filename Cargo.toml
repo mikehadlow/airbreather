@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+# One dependency for GPUI, GPUI Base, GPUI Component and default assets.
+# Pinned exactly: it selects a matching `gpui-pre` snapshot of Zed's GPUI.
+gpui-kit = "=0.12.0"
+
+# Debug builds of the UI framework are slow enough to mislead. Optimise the
+# framework crates while application code stays in debug mode.
+[profile.dev.package]
+gpui-pre = { opt-level = 3 }
+gpui-pre-platform = { opt-level = 3 }
+gpui-component = { opt-level = 3 }
+gpui-kit = { opt-level = 3 }
+gpui-kit-assets = { opt-level = 3 }
+
+taffy = { opt-level = 3 }
+ttf-parser = { opt-level = 3 }
