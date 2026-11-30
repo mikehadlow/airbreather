@@ -22,16 +22,19 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", default-fe
 reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.15" }
 
 # AT Protocol. HTTP goes through GPUI's client, so nothing here may bring its
-# own: atrium-oauth (step 3) will need `default-features = false`.
+# own: atrium-oauth's default feature pulls in reqwest.
 atrium-api = { version = "0.26.0", default-features = false, features = ["agent", "bluesky"] }
 atrium-xrpc = "0.12.4"
 atrium-common = "0.1.4"
 atrium-identity = { version = "0.2.0", features = ["doh-handle-resolver"] }
+atrium-oauth = { version = "0.2.0", default-features = false }
 
 anyhow = "1.0.86"
 futures = "0.3.34"
 serde = { version = "1.0.202", features = ["derive"] }
 serde_json = "1.0.125"
+# Already in the tree through GPUI.
+url = "2.5.4"
 
 # Debug builds of the UI framework are slow enough to mislead. Optimise the
 # framework crates while application code stays in debug mode.

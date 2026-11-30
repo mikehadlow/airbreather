@@ -3,5 +3,7 @@
 pub mod debug;
 mod http;
 mod identity;
+pub mod model;
+pub mod oauth;
 
 pub use http::USER_AGENT;

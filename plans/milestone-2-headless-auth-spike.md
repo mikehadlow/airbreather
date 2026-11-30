@@ -198,10 +198,9 @@ can change if an account migrates, so these are as checked on 2026-11-30.
 | `mikehadlow.com` | `did:plc:ept4l4zcjaajxvi5gtb6wnhr` | DNS TXT (well-known is a 404) | `https://panthercap.us-east.host.bsky.network` | The developer's main account: `resolve` only, never login |
 | `bsky.app` | `did:plc:z72i7hdynmk6r22z27h6tvur` | DNS TXT (well-known is a 404) | `https://puffball.us-east.host.bsky.network` | Custom domain |
 | `jay.bsky.team` | `did:plc:oky5czdrnfjpqslsw2a5iclo` | | `https://morel.us-east.host.bsky.network` | Normalisation, as `@Jay.bsky.team` |
+| `airbreather-app.bsky.social` | `did:plc:vb6kw7sre4qqcztcongats6c` | | `https://scalycap.us-west.host.bsky.network` | The test account: the only one used for `login` |
 
-All three use `https://bsky.social` as authorization server. Still needed: a test account for
-login (its handle and DID can be added here), a `*.bsky.social` handle that is ours, and a
-`did:web` account.
+All four use `https://bsky.social` as authorization server. Still needed: a `did:web` account.
 
 Cross-check a handle against Bluesky's own resolver with
 `curl "https://bsky.social/xrpc/com.atproto.identity.resolveHandle?handle=<handle>"`.
@@ -337,6 +336,62 @@ Also try the input forms `authorize()` accepts: a handle, a DID, and a PDS or en
 Done when: login completes, the session's DID matches the account, and a cancelled consent
 (`access_denied`) produces a clear error rather than a hang or panic.
 
+Result (2026-11-30): `airbreather-cli login <handle|did|https-url>` logs in through the browser
+with the development client and scope `atproto transition:generic`. The session is held in memory
+and ends with the process.
+
+- Checked live with the test account, each run ending with an authenticated
+  `com.atproto.server.getSession` on the PDS that returned the expected DID and handle:
+  - `@airbreather-app.bsky.social` (handle), `did:plc:vb6kw7sre4qqcztcongats6c` (DID),
+    `https://bsky.social` (entryway) and `https://scalycap.us-west.host.bsky.network` (the PDS).
+  - Granted scope `atproto transition:generic`. The access token lasts one hour.
+  - Cancelled consent: Bluesky redirects with `error=access_denied` and
+    `error_description=The user rejected the request`. The CLI prints "login was cancelled in
+    the browser (The user rejected the request)" and exits 1. The pending state is deleted.
+- `authorize()` and `callback()` run inside `background_spawn`, so their futures are `Send`. No
+  tokio runtime in our code, and no atrium change, so question 1 holds for OAuth too.
+- The `todo!()` in `callback()` (`oauth_client.rs:300`) was not reached by any real login. It is
+  reached by every failed token exchange: `debug failed-exchange <input>` authorizes, then
+  completes with the real `state` and `iss` and a made-up code, with no browser. It panics with
+  "not yet implemented", and the server's error (`invalid_grant`) is lost. `Login::complete`
+  wraps `callback()` in `catch_unwind` and returns an error instead. That containment depends
+  on `panic = "unwind"`, which is the default.
+- Not checked live: the five-minute timeout (the run meant for it was approved instead). The
+  `loopback::tests::times_out` unit test covers the listener, and the CLI exits 1 on that error
+  as on any other.
+- Structure:
+  - `oauth::Login` holds one attempt: `development(http, redirect_uri, scope)`, then
+    `authorize(input)` returns the URL and `complete(callback_url)` returns a `model::Account`.
+    The CLI binds `oauth::loopback::Loopback` first, then builds the client from its redirect
+    URI (`http://127.0.0.1:<port>/callback`). It opens the browser with `cx.open_url` from the
+    foreground, and runs `authorize` and `complete` on the background executor.
+  - The listener runs on its own thread, with one thread per connection, so a browser's idle
+    speculative connection cannot hold up the real callback. Other paths get a 404. It times
+    out after five minutes, and dropping the future stops it.
+  - The callback parser (`oauth/callback.rs`), planned for step 4, was built here, with unit
+    tests for the loopback and `app.airbreather:/callback` forms, server errors, missing and
+    repeated parameters, and URLs that are not this login's redirect URI.
+- Learned from the sources and the runs:
+  - The client metadata's scopes and the authorization request's scopes are separate.
+    `AuthorizeOptions::default()` asks for `atproto` alone, so `Login` passes its scopes to both.
+  - The development client ID contains the redirect URI, port included, and atrium sends the
+    client ID on refresh. A new process will choose a new port, so step 5 must store the
+    redirect URI with the session and rebuild the same client to refresh it. Refreshing needs no
+    listener.
+  - `exchange_code` sends `redirect_uris[0]`, not the redirect URI the login used. That only
+    matters with several redirect URIs, and we register one.
+  - `DpopClient::new` checks the key against `token_endpoint_auth_signing_alg_values_supported`,
+    not `dpop_signing_alg_values_supported`. `bsky.social` lists `ES256` in both. A server that
+    did not would fail at login.
+  - `OAuthResolver::new` swaps the two metadata caches' configs. That is harmless while both are
+    the defaults.
+  - atrium's state store has no listing, so `debug failed-exchange` uses a small recording
+    store. `Login` is generic over the state store for that reason only.
+- New crates (18): `atrium-oauth`, the JOSE crates (`jose-jwk`, `jose-jwa`, `jose-b64`) and the
+  RustCrypto P-256 stack (`p256`, `ecdsa`, `elliptic-curve`, `crypto-bigint`, `der`, `sec1`,
+  `rfc6979` and their helpers). `dashmap`, `chrono` and `serde_html_form` were already in the
+  tree. `url` is now a direct dependency, but it was already there too.
+
 ### Decision gate
 
 Stop after step 3 and judge atrium. Continue with atrium if questions 1 and 2 are answered with at
@@ -347,6 +402,11 @@ Switch to the `jacquard` fallback if atrium needs a tokio runtime in our code, n
 changes to work as a native public client, or turns out to be unmaintained with several
 problems like the `todo!()`. Check upstream activity and open issues at this point. Record the
 decision and its reasons in `PLAN.md` either way.
+
+Result (2026-11-30): continue with atrium. Questions 1 and 2 (loopback half) needed no fixes.
+The `todo!()` is contained in our code and will be fixed in a `[patch.crates-io]` fork; three
+latent defects are recorded but not patched. Evidence and upstream activity are in `PLAN.md`
+under "Protocol library", "Decision gate".
 
 ### 4. Manual callback flow
 

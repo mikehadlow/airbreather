@@ -53,7 +53,9 @@ sessions, OAuth, XRPC, models and caching. More crates are added only when somet
 
 ## Protocol library
 
-Status: decided on 2026-11-30, subject to the milestone 2 spike.
+Status: decided on 2026-11-30. The milestone 2 decision gate, after step 3, confirmed atrium the
+same day (see "Decision gate" below). The spike continues to its end before the status becomes
+final.
 
 The question was whether to build a purpose-built AT Protocol library that fits GPUI, rather
 than adopt `jacquard` or atrium wholesale. The library is not a goal in its own right: the aim
@@ -103,13 +105,41 @@ Own the GPUI-specific layer, and reuse atrium underneath it:
 
 If the spike shows atrium cannot work this way, `jacquard` 0.12 is the fallback.
 
-Open points to prove in milestone 2:
+### Decision gate (2026-11-30)
 
-- atrium runs on GPUI's executor without a tokio runtime (inferred from the sources, not run).
-- `atrium-oauth` works as a native public client. Its client metadata type has no
-  `application_type` field.
+Decision: continue with atrium. Evidence from milestone 2 steps 0 to 3 (details in
+`plans/milestone-2-headless-auth-spike.md`):
+
+- atrium runs on GPUI's background executor with HTTP through GPUI's client, and our code
+  creates no tokio runtime. This holds for OAuth: `authorize()` and `callback()` futures are
+  `Send`. No atrium change was needed.
+- `atrium-oauth` works as a native public client for the development loopback flow. Login by
+  handle, DID, entryway URL and PDS URL all succeed against `bsky.social`, and a cancelled
+  consent fails cleanly. No atrium change was needed.
+- Defects found, all small and local:
+  1. `OAuthClient::callback` calls `todo!()` on any failed token exchange, losing the server's
+     error. Contained in `airbreather-core` with `catch_unwind`. To be fixed in a fork carried
+     with `[patch.crates-io]` and offered upstream.
+  2. `exchange_code` sends the first registered redirect URI, not the one the login used.
+     Harmless with one redirect URI.
+  3. `DpopClient::new` checks the DPoP key against `token_endpoint_auth_signing_alg_values_supported`
+     instead of `dpop_signing_alg_values_supported`. Harmless on `bsky.social`.
+  4. `OAuthResolver::new` swaps the two metadata caches' configs. Harmless with defaults.
+- Upstream: atrium released on 2026-10-27, mostly lexicon work by one main maintainer.
+  `atrium-oauth` has had no substantive change since November 2024, and none of its 20 open
+  issues concern OAuth. Outside pull requests are merged, some after months. Lightly maintained,
+  but nothing found needs structural work.
+- Not chosen: `jacquard` 0.12.2 (released 2026-09-05) is more active, but depends on `reqwest`
+  unconditionally, so it would bring a second HTTP stack beside GPUI's, and is MPL-2.0.
+
+Still open in milestone 2:
+
+- The production custom-scheme flow: proven only in parts (separate `authorize()` and
+  `callback()`, a parser for `app.airbreather:/callback`). Steps 4 and 9 complete it.
+- Refresh and rotation written back through the session store (step 7). A failure there is
+  blocking and would reopen this decision.
 - Whether Bluesky publishes permission sets that cover a full client, or scopes must be listed
-  individually.
+  individually (step 8).
 
 ## OAuth
 

@@ -1,17 +1,22 @@
 //! Diagnostic calls behind the CLI's `debug` and `resolve` commands.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context as _, Result, bail, ensure};
 use atrium_api::client::AtpServiceClient;
+use atrium_common::store::Store;
+use atrium_common::store::memory;
+use atrium_oauth::store::state::{InternalStateData, MemoryStateStore, StateStore};
 use atrium_xrpc::HttpClient as _;
 use gpui::http_client::HttpClient;
 use gpui::http_client::http::{Request, StatusCode};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use url::Url;
 
 use crate::http::{GpuiHttpClient, PublicXrpcClient};
 use crate::identity;
+use crate::oauth::{DEFAULT_SCOPE, Login};
 
 /// The parts of `com.atproto.server.describeServer` worth printing.
 #[derive(Debug, Clone)]
@@ -157,6 +162,63 @@ async fn authorization_server(http: &GpuiHttpClient, issuer: &str) -> Result<Aut
     );
     Ok(server)
 }
+
+/// Drives a login into a failed token exchange without a browser: authorizes, then completes
+/// with the real `state` and `iss` but a made-up code. Returns the error the login reports.
+///
+/// atrium-oauth 0.2.0 reaches `todo!()` here. This reproduces it, and checks that `Login`
+/// contains the panic.
+pub async fn failed_exchange(http: Arc<dyn HttpClient>, input: &str) -> Result<anyhow::Error> {
+    const REDIRECT_URI: &str = "http://127.0.0.1/callback";
+    let states = RecordingStateStore::default();
+    let login = Login::with_state_store(http, REDIRECT_URI, DEFAULT_SCOPE, states.clone())?;
+    login.authorize(input).await?;
+    let (state, data) = states
+        .last
+        .lock()
+        .unwrap()
+        .clone()
+        .context("authorize stored no state")?;
+    let callback = Url::parse_with_params(
+        REDIRECT_URI,
+        [
+            ("code", "not-a-real-code"),
+            ("state", &state),
+            ("iss", &data.iss),
+        ],
+    )?;
+    match login.complete(callback.as_str()).await {
+        Ok(account) => bail!("the made-up code was accepted for {}", account.did),
+        Err(error) => Ok(error),
+    }
+}
+
+/// A state store that remembers the last state it was given.
+#[derive(Clone, Default)]
+struct RecordingStateStore {
+    inner: MemoryStateStore,
+    last: Arc<Mutex<Option<(String, InternalStateData)>>>,
+}
+
+impl Store<String, InternalStateData> for RecordingStateStore {
+    type Error = memory::Error;
+
+    async fn get(&self, key: &String) -> Result<Option<InternalStateData>, Self::Error> {
+        self.inner.get(key).await
+    }
+    async fn set(&self, key: String, value: InternalStateData) -> Result<(), Self::Error> {
+        *self.last.lock().unwrap() = Some((key.clone(), value.clone()));
+        self.inner.set(key, value).await
+    }
+    async fn del(&self, key: &String) -> Result<(), Self::Error> {
+        self.inner.del(key).await
+    }
+    async fn clear(&self) -> Result<(), Self::Error> {
+        self.inner.clear().await
+    }
+}
+
+impl StateStore for RecordingStateStore {}
 
 async fn get_json<T: DeserializeOwned>(http: &GpuiHttpClient, url: String) -> Result<T> {
     let response = http
