@@ -1,0 +1,18 @@
+[package]
+name = "airbreather-core"
+description = "Airbreather's AT Protocol core: OAuth login, session storage and timelines"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+atrium-api.workspace = true
+atrium-xrpc.workspace = true
+futures.workspace = true
+gpui.workspace = true
+# Only the CLI binary uses the platform and the reqwest client. Plain
+# dependencies rather than a `cli` feature: the app depends on both anyway.
+gpui_platform.workspace = true
+reqwest_client.workspace = true

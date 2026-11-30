@@ -234,6 +234,18 @@ Add the crate, workspace dependencies and an empty CLI that starts headless and 
 Done when: `cargo run -p airbreather-core --bin airbreather-cli` exits cleanly with no Dock icon,
 and `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test` pass.
 
+Result (2026-11-30):
+
+- `gpui_platform` and `reqwest_client` are plain dependencies, not behind a `cli` feature.
+- The `gpui_platform` workspace entry uses the same features as `gpui-kit`
+  (`default-features = false`, `font-kit`, `wayland`, `runtime_shaders`), so the app and the CLI
+  share one build of the platform.
+- `atrium-identity` and `atrium-oauth` are added to the workspace in the steps that use them:
+  cargo warns about unused workspace dependencies.
+- `cx.quit()` ends in `[NSApp terminate:]`, which always exits with status 0. The CLI calls
+  `std::process::exit(1)` itself on failure.
+- No Dock icon: by code reading (`Accessory` is set before `[NSApp run]`), not yet watched.
+
 ### 1. HTTP adapter and executor proof
 
 Implement `atrium_xrpc::HttpClient` over `Arc<dyn gpui::http_client::HttpClient>`: convert the
@@ -243,6 +255,21 @@ follow redirects silently, and set a `User-Agent` of `Airbreather/<version>`.
 Done when: a test call (for example an unauthenticated `com.atproto.server.describeServer` on
 `bsky.social`) succeeds from a GPUI task, and we have recorded whether it ran on the background or
 foreground executor. This answers most of question 1 before OAuth adds complexity.
+
+Result (2026-11-30): `airbreather-cli debug describe-server [<url>]` succeeds against
+`bsky.social`, spawned with `cx.background_spawn`. So atrium's futures over GPUI's HTTP client are
+`Send` and run on the background executor.
+
+- `ReqwestClient` follows up to 10 redirects unless the request carries a `RedirectPolicy`
+  extension, so the adapter sets `RedirectPolicy::NoFollow` on every request. Checked:
+  `http://bsky.social` fails with `xrpc response error: 301`.
+- The adapter also sets a 30-second `RequestTimeout` covering the whole exchange.
+- The CLI builds the client with `ReqwestClient::proxy_and_user_agent`, which honours proxy
+  environment variables and uses Zed's TLS configuration.
+- `cargo tree -i tokio`: tokio comes from `gpui-pre-reqwest-client` (its private runtime) and
+  `atrium-api`/`atrium-common` (`tokio/sync`). Our code creates no runtime.
+- Unit tests in `http.rs` run the adapter against a local listener: body, `User-Agent` and
+  response round trip, and a 302 that is returned rather than followed.
 
 ### 2. Identity and `resolve`
 

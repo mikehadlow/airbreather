@@ -13,6 +13,22 @@ publish = false
 # Pinned exactly: it selects a matching `gpui-pre` snapshot of Zed's GPUI.
 gpui-kit = "=0.12.0"
 
+# Used directly by `airbreather-core`, which needs GPUI but not the component
+# library. Pinned exactly to the `gpui-pre` snapshot that `gpui-kit` selects:
+# bumping `gpui-kit` means bumping these together. `gpui_platform` uses the
+# same features as `gpui-kit`, so the two share one build of the platform.
+gpui = { package = "gpui-pre", version = "=0.3.15" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
+reqwest_client = { package = "gpui-pre-reqwest-client", version = "=0.3.15" }
+
+# AT Protocol. HTTP goes through GPUI's client, so nothing here may bring its
+# own: atrium-oauth (step 3) will need `default-features = false`.
+atrium-api = { version = "0.26.0", default-features = false, features = ["agent", "bluesky"] }
+atrium-xrpc = "0.12.4"
+
+anyhow = "1.0.86"
+futures = "0.3.34"
+
 # Debug builds of the UI framework are slow enough to mislead. Optimise the
 # framework crates while application code stays in debug mode.
 [profile.dev.package]
