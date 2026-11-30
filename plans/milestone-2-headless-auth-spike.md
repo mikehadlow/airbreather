@@ -356,9 +356,9 @@ and ends with the process.
   "not yet implemented", and the server's error (`invalid_grant`) is lost. `Login::complete`
   wraps `callback()` in `catch_unwind` and returns an error instead. That containment depends
   on `panic = "unwind"`, which is the default.
-- Not checked live: the five-minute timeout (the run meant for it was approved instead). The
-  `loopback::tests::times_out` unit test covers the listener, and the CLI exits 1 on that error
-  as on any other.
+  - Timeout: with the consent page left untouched, the CLI printed "timed out after 300 seconds
+    waiting for the browser to return" and exited 1, five minutes after it started. The
+    `loopback::tests::times_out` unit test covers the listener with a short timeout.
 - Structure:
   - `oauth::Login` holds one attempt: `development(http, redirect_uri, scope)`, then
     `authorize(input)` returns the URL and `complete(callback_url)` returns a `model::Account`.
