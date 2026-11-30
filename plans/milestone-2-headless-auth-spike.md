@@ -177,7 +177,7 @@ in the process is the reqwest client's private one.
 ### CLI
 
 ```
-airbreather-cli resolve <handle|did>               identity and OAuth server discovery only
+airbreather-cli resolve <handle|did|https-url>     identity and OAuth server discovery only
 airbreather-cli login <handle|did|pds-url> [--manual] [--scope <scopes>]
 airbreather-cli whoami
 airbreather-cli timeline [--limit <n>] [--cursor <cursor>]
@@ -186,6 +186,25 @@ airbreather-cli debug break-access-token           corrupt the stored access tok
 ```
 
 Use a test Bluesky account for all of this, not a main account.
+
+### Test identities
+
+Public accounts with known answers, for `resolve` and later regression checks. Everything here
+is public: anyone can resolve a handle to its DID, and the DID document names the PDS. PDS hosts
+can change if an account migrates, so these are as checked on 2026-11-30.
+
+| Handle | DID | Handle found by | PDS | Use |
+|---|---|---|---|---|
+| `mikehadlow.com` | `did:plc:ept4l4zcjaajxvi5gtb6wnhr` | DNS TXT (well-known is a 404) | `https://panthercap.us-east.host.bsky.network` | The developer's main account: `resolve` only, never login |
+| `bsky.app` | `did:plc:z72i7hdynmk6r22z27h6tvur` | DNS TXT (well-known is a 404) | `https://puffball.us-east.host.bsky.network` | Custom domain |
+| `jay.bsky.team` | `did:plc:oky5czdrnfjpqslsw2a5iclo` | | `https://morel.us-east.host.bsky.network` | Normalisation, as `@Jay.bsky.team` |
+
+All three use `https://bsky.social` as authorization server. Still needed: a test account for
+login (its handle and DID can be added here), a `*.bsky.social` handle that is ours, and a
+`did:web` account.
+
+Cross-check a handle against Bluesky's own resolver with
+`curl "https://bsky.social/xrpc/com.atproto.identity.resolveHandle?handle=<handle>"`.
 
 ### Redirect flows
 
@@ -282,6 +301,29 @@ handle, a custom-domain handle and a `did:web` account if one is available.
 
 DoH sends handles to a third-party resolver. Acceptable for the spike; revisit before
 milestone 6 (system DNS through `res_query` is the alternative).
+
+Result (2026-11-30): `airbreather-cli resolve <handle|did|https-url>` prints the DID, PDS,
+authorization server and its OAuth metadata.
+
+- Checked live (see "Test identities"): `mikehadlow.com` and `bsky.app` (custom domains, both
+  found by DNS TXT), `@Jay.bsky.team` (leading `@` and capitals are normalised), a `*.bsky.social` handle, a
+  `did:plc`, and `https://bsky.social` as a server URL. Every account so far uses `bsky.social` as
+  authorization server, with PAR required, `ES256` among the DPoP algorithms and client ID
+  metadata documents supported. Advertised scopes: `atproto transition:email
+  transition:generic transition:chat.bsky`. The permission sets of question 4 are not listed
+  there, so only a login can test them.
+- Errors checked: unknown handle, malformed handle, `did:web` with no document, and a URL that is
+  neither a PDS nor an authorization server.
+- Not checked: a real `did:web` account. The `did:web` path runs (it fetched
+  `https://bsky.social/.well-known/did.json`), but no account using it was found.
+- `atrium-oauth`'s `OAuthResolver` is in a private module, and its metadata types are not
+  exported either. `resolve` therefore repeats the metadata half (about 60 lines in `debug.rs`,
+  with the same checks: `resource` matches, exactly one authorization server, `issuer` matches,
+  `protected_resources` lists the PDS). Login will use atrium's own copy through
+  `OAuthClient::authorize`; this one exists only for the CLI.
+- `identity.rs` builds the handle resolver (DoH TXT through Cloudflare, then well-known) and the
+  DID resolver (PLC directory, `did:web`), ready for `OAuthResolverConfig` in step 3.
+- New crates: `atrium-identity`, `hickory-proto`, `enum-as-inner`.
 
 ### 3. Loopback login
 

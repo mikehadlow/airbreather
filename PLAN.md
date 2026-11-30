@@ -170,7 +170,6 @@ Later candidates: multiple accounts, custom feeds, search, DMs, live updates, lo
 ## To verify
 
 - `gpui-component` theming is flexible enough for a Zed-like look (milestone 3).
-- The CI workflow has not run yet; it needs a first push to GitHub.
 
 ## Open decisions
 

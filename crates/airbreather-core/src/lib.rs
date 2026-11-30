@@ -2,5 +2,6 @@
 
 pub mod debug;
 mod http;
+mod identity;
 
 pub use http::USER_AGENT;

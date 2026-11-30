@@ -13,10 +13,12 @@ const USAGE: &str = "\
 usage: airbreather-cli <command>
 
 commands:
+  resolve <handle|did|https-url>          identity and OAuth server discovery only
   debug describe-server [<service-url>]   call describeServer (default https://bsky.social)
   help                                    show this message";
 
 enum Command {
+    Resolve { input: String },
     DescribeServer { service: String },
 }
 
@@ -26,6 +28,9 @@ impl Command {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         match args.as_slice() {
             [] | ["help" | "-h" | "--help"] => Ok(None),
+            ["resolve", input] => Ok(Some(Self::Resolve {
+                input: (*input).into(),
+            })),
             ["debug", "describe-server"] => Ok(Some(Self::DescribeServer {
                 service: "https://bsky.social".into(),
             })),
@@ -73,6 +78,52 @@ fn main() {
 
 fn run(command: Command, cx: &mut App) -> Task<Result<()>> {
     match command {
+        Command::Resolve { input } => {
+            let http = cx.http_client();
+            cx.background_spawn(async move {
+                let resolution = debug::resolve(http, &input).await?;
+                let server = &resolution.authorization_server;
+                println!("input:                {input}");
+                println!(
+                    "did:                  {}",
+                    resolution
+                        .did
+                        .as_deref()
+                        .unwrap_or("(server URL, no account)")
+                );
+                println!("pds:                  {}", resolution.pds);
+                println!("authorization server: {}", server.issuer);
+                println!("authorize endpoint:   {}", server.authorization_endpoint);
+                println!(
+                    "par endpoint:         {}",
+                    server
+                        .pushed_authorization_request_endpoint
+                        .as_deref()
+                        .unwrap_or("(none)")
+                );
+                println!(
+                    "par required:         {}",
+                    server
+                        .require_pushed_authorization_requests
+                        .unwrap_or(false)
+                );
+                println!(
+                    "dpop algorithms:      {}",
+                    server.dpop_signing_alg_values_supported.join(" ")
+                );
+                println!(
+                    "client id documents:  {}",
+                    server
+                        .client_id_metadata_document_supported
+                        .unwrap_or(false)
+                );
+                println!(
+                    "scopes:               {}",
+                    server.scopes_supported.join(" ")
+                );
+                Ok(())
+            })
+        }
         Command::DescribeServer { service } => {
             let http = cx.http_client();
             // The background executor requires a `Send` future: compiling this proves atrium's
